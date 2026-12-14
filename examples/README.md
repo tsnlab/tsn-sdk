@@ -14,7 +14,8 @@ All board settings are made over PCIe. No USB/UART cable is needed.
 
 - Hardware: two TSN boards (TSN HAT + Raspberry Pi 5, or TSN NIC in a PC), connected through a 1 GbE switch.
   For time-synchronized examples, the switch must support IEEE 802.1AS (see "gPTP time synchronization" below).
-- FPGA image: checked with FPGA image v3.5 (`"fw_id": "0x20261035"` in `tsnctl.py status`). `tas_cbs_demo.py` accepts only this fw_id.
+- FPGA image: checked with FPGA image v3.5 (`"fw_id": "0x20261035"` in `tsnctl.py status`). `tas_cbs_demo.py` does not check the fw_id; it requires mailbox status block format 3 or later.
+  With an image older than fw_id `0x20261138` the driver logs an image pairing warning when it loads and delivers frames received on both TSN ports to the first interface (`image_check` in [`README_TSN_HAT.md`](../driver/XDMA/linux-kernel/README_TSN_HAT.md)).
 - Operating system: Raspberry Pi OS or Ubuntu 24.04 LTS (64-bit) on the Raspberry Pi 5. Build the driver against the headers for the running kernel.
 - Driver: the XDMA driver in this repository (`driver/XDMA/linux-kernel`), loaded with `tsn_mode=1` (see "Installation" below and [`README_TSN_HAT.md`](../driver/XDMA/linux-kernel/README_TSN_HAT.md)).
 - Python 3.9 or later (`python3 --version`). The Python shipped with Raspberry Pi OS is sufficient.

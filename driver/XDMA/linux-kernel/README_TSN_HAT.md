@@ -13,7 +13,7 @@ TSN HAT이 다음 TSN 기능을 처리한다.
 
 드라이버는 Raspberry Pi와 TSN HAT 사이에서 프레임을 전달한다. 드라이버는 네트워크 인터페이스 2개를 만든다.
 
-TSN 기능은 TSN HAT의 USB-C UART로 설정한다. 4절을 참조하십시오.
+TSN 기능은 PCIe로 설정한다. USB/UART 케이블은 필요 없다. 4절을 참조하십시오.
 
 ## 1. 검증 환경
 
@@ -157,51 +157,19 @@ TSN-SE 인터페이스의 각 수신 큐에 RPS 마스크 `e`(CPU1~3)를 적용�
 | `rx_cpu_latency_us` | 20 | 인터페이스가 켜져 있는 동안 호스트 CPU의 깨어남 지연 상한(us)을 요청한다. CPU가 깊은 절전 상태에서 늦게 깨어나면 보드 수신 버퍼가 넘쳐 프레임을 잃는다. 0 이하이면 요청하지 않는다. 이 요청은 호스트 CPU 전력을 늘린다. |
 | `image_check` | 1 | 적재 때 FPGA 이미지가 이 드라이버와 한 쌍인지 확인한다. 수신 포트 코드를 쓰는 이미지(fw_id 0x20261138 이상)면 짝이다. 짝이 아니면 1은 경고를 남기고 두 포트의 수신 프레임을 첫 인터페이스로 전달한다(옛 동작). 2는 적재를 거부한다. 0은 확인하지 않는다. 결과는 `dmesg`와 `ethtool -S`의 `tsn_image_paired`(1 = 짝, 0 = 아님, 2 = 확인 안 함), `tsn_image_fw_id`에서 볼 수 있다. |
 
-## 4. TSN 기능 설정 (USB-C UART)
+## 4. TSN 기능 설정 (PCIe)
 
-1. TSN HAT의 USB-C 포트를 PC 또는 Raspberry Pi에 연결하십시오. 시리얼 포트 2개가 생긴다. Raspberry Pi에서는 `/dev/ttyUSB0`과 `/dev/ttyUSB1`이다.
-2. 두 번째 포트(`/dev/ttyUSB1`)로 제어하십시오. 포트를 115200 baud, 데이터 8비트, 패리티 없음, 정지 1비트로 설정하십시오.
+TAS와 CBS 설정, 802.1AS 동기 상태 확인은 PCIe로 한다.
 
-   ```
-   sudo apt install -y picocom
-   sudo picocom -b 115200 /dev/ttyUSB1
-   ```
-
-3. `help`를 입력하십시오. 명령 목록이 나온다.
-
-| 명령 | 기능 |
-|---|---|
-| `ver` | 펌웨어와 코어 버전을 표시한다. |
-| `ptp` | 802.1AS 상태(role, offset_ns, asCapable, pdelay_ns)를 표시한다. |
-| `tas set <cycle_us> <gate_hex> <dur_us> ...` | 802.1Qbv 게이트 제어 목록을 설정한다. |
-| `tas on` / `tas off` / `tas status` | TAS를 시작한다 / 정지한다 / 상태를 표시한다. |
-| `cbs on <tc> <slope_hex>` / `cbs off <tc>` / `cbs status` | 802.1Qav CBS를 설정한다 / 정지한다 / 상태를 표시한다. |
-| `frer ...` | 802.1CB 스트림 복제·제거를 설정한다. 문법은 `help`로 확인하십시오. |
-| `cnt` | `eth1` 큐별 송신 초과(overrun) 카운터를 표시한다. |
-
-### TAS 예시
-
-이 예시는 주기 1 ms를 사용한다. 앞 500 us 동안 데이터 큐가 열린다. 뒤 500 us 동안 데이터 큐가 닫힌다.
-
-```
-tas set 1000 0x03 500 0x01 500
-tas on
-```
-
-- `gate_hex`의 비트 i가 큐 i를 연다.
-- Raspberry Pi에서 보낸 프레임은 큐 1을 사용한다.
-- 현재 펌웨어(v3.3 이상)의 802.1AS(gPTP) 프레임은 큐 0을 사용한다.
-- 따라서 `0x03`은 데이터 큐와 gPTP 큐를 연다. `0x01`은 gPTP 큐만 연다.
-- 이 예시에서는 큐 0을 모든 구간에서 연다. 최신 펌웨어는 주기 전체에서 gPTP 큐가 닫힌 스케줄을 거부한다.
-- `dur_us` 값의 합은 `cycle_us`와 같아야 한다.
-- 동작 중에 스케줄을 바꾸려면 새 `tas set`을 보내십시오. 그 다음 `tas on`을 다시 보내십시오.
-- TAS와 CBS 명령은 `eth1`에 적용된다.
+- 절차와 예제: [`examples/tas_cbs/README.md`](../../../examples/tas_cbs/README.md)
+- 설치부터 예제 실행까지: [`examples/README.md`](../../../examples/README.md)
+- 보드 상태 확인: `examples/common/tsnctl.py status` (`fw_id`, 802.1AS 상태)
 
 ## 5. 알려진 제한
 
-- 현 이미지에는 호스트 수신 헤더에 물리 포트 번호가 없다. 두 물리 포트의 데이터 수신은 첫 호스트 인터페이스로 전달된다.
+- fw_id 0x20261138 미만 이미지에는 호스트 수신 헤더에 물리 포트 번호가 없다. 이 이미지에서는 두 물리 포트의 데이터 수신이 첫 호스트 인터페이스로 전달된다(3절 `image_check`).
 
-- TSN 모드의 Linux tc 하드웨어 offload는 지원하지 않는다. TAS와 CBS는 PCIe 제어 도구나 보드의 관리 명령으로 설정한다.
+- TSN 모드의 Linux tc 하드웨어 offload는 지원하지 않는다. TAS와 CBS는 PCIe로 설정한다(4절).
 
 - Raspberry Pi에서 보낸 모든 프레임은 큐 1 하나로 들어간다. 이 버전은 트래픽 종류별로 다른 큐를 사용할 수 없다.
 - 스위치 없이 TSN HAT 두 대를 직접 연결한 구성의 802.1AS 동기는 공식 검증 전이다. `ptp` 명령으로 동기 상태를 확인하십시오.
@@ -209,6 +177,8 @@ tas on
 - 이전 TSNv3 드라이버는 `tsnv3` 브랜치에 보존한다.
 
 ## 6. 변경 기록
+
+- 2026-12-14: TSN 기능 설정 안내를 PCIe 기준(`examples/tas_cbs`)으로 바꿨다. USB-C UART 명령 안내를 뺐다.
 
 - 2026-10-24: 다음 기능을 추가했다.
   - 수신 하드웨어 타임스탬프를 gPTP 시각으로 준다(`rx_ts_gptp`).

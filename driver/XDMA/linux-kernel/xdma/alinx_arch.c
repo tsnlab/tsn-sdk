@@ -2,7 +2,7 @@
 #include "libxdma.h"
 #include "xdma_netdev.h"
 
-extern unsigned int se_mode;	/* HAT 모드: BAR0=코어 APB — TSNv3 시스템 레지스터 write 우회 */
+extern unsigned int tsn_mode;	/* HAT 모드: BAR0=코어 APB — TSNv3 시스템 레지스터 write 우회 */
 
 #ifdef __linux__
 
@@ -105,8 +105,8 @@ sysclock_t _alinx_adjust_sysclock(sysclock_t current_sysclock, sysclock_t refere
 }
 
 void alinx_set_pulse_at_by_xdev(struct xdma_dev *xdev, sysclock_t time) {
-        /* se_mode: BAR0=코어 APB. 0x18/0x1C는 코어 lookup 영역 — TSNv3 PPS 레지스터 아님 */
-        if (se_mode)
+        /* tsn_mode: BAR0=코어 APB. 0x18/0x1C는 코어 lookup 영역 — TSNv3 PPS 레지스터 아님 */
+        if (tsn_mode)
                 return;
         write32((u32)(time >> 32), xdev->bar[0] + REG_NEXT_PULSE_AT_HI);
         write32((u32)time, xdev->bar[0] + REG_NEXT_PULSE_AT_LO);
@@ -222,9 +222,9 @@ sysclock_t alinx_get_sys_clock(struct pci_dev *pdev) {
 }
 
 void alinx_set_cycle_1s_by_xdev(struct xdma_dev *xdev, u32 cycle_1s) {
-        /* se_mode: 0x20/0x24 = 코어 lookup 동작 레지스터 — 여기에 125e6을 쓰면
+        /* tsn_mode: 0x20/0x24 = 코어 lookup 동작 레지스터 — 여기에 125e6을 쓰면
          * gPTP 트랩 액션이 0x0773xxxx로 오염된다(2026-08-03 실측). write 금지. */
-        if (se_mode)
+        if (tsn_mode)
                 return;
         write32(0, xdev->bar[0] + REG_CYCLE_1S_HI);
         write32(cycle_1s, xdev->bar[0] + REG_CYCLE_1S_LO);

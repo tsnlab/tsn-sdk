@@ -6,17 +6,17 @@ For Xilinx DMA IP Reference drivers, see Xilinx DMA IP Reference drivers below.
 TSNLAB XDMA is in subdirectory XDMA/linux-kernel.
 Go to the XDMA/linux-kernel directory and see the readme.txt file.
 
-## SE driver installation
+## TSN driver installation
 
 Follow the [Raspberry Pi 5 installation guide](XDMA/linux-kernel/README_TSN_HAT.md)
-for kernel headers, PCIe setup and module loading. In SE mode the driver uses
-8-byte DMA alignment by default. This covers the SE-HP HAT C1 (Gen2 x1) image,
+for kernel headers, PCIe setup and module loading. In TSN mode the driver uses
+8-byte DMA alignment by default. This covers the TSN HAT (Gen2 x1) image,
 which requires aligned transfers. You can confirm the C1 image in the HAT's
 release information. A PCI device ID or negotiated link width alone does not
 identify the FPGA image.
 
 The driver preserves the Ethernet frame length and removes receive padding
-when the DMA length and frame metadata agree. SE network interfaces reflect
+when the DMA length and frame metadata agree. TSN network interfaces reflect
 the physical link while administratively up. Use the current `tsnctl.py link`
 to read the PHY when the driver manages it.
 

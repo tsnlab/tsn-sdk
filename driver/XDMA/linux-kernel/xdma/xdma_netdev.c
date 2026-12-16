@@ -13,16 +13,16 @@
 #include "tsn.h"
 #include "alinx_arch.h"
 #include "frer.h"
-#include "se_rtc.h"
-#include "se_phy.h"
+#include "tsn_rtc.h"
+#include "tsn_phy.h"
 
-/* rx_ts_gptp: se_mode 수신 하드웨어 시각을 gPTP 시각(curtime + RTC offset)으로 준다.
+/* rx_ts_gptp: tsn_mode 수신 하드웨어 시각을 gPTP 시각(curtime + RTC offset)으로 준다.
  * 0 이면 예전처럼 curtime 그대로 준다(A/B 용). */
 static uint rx_ts_gptp = 1;
 module_param(rx_ts_gptp, uint, 0644);
 MODULE_PARM_DESC(rx_ts_gptp, "TSN mode RX hwtstamp: 1 = gPTP time (curtime + RTC offset, default), 0 = raw curtime");
 
-/* Continuous receive credits apply to the streaming TSN-SE C2H channel. */
+/* Continuous receive credits apply to the streaming TSN C2H channel. */
 static bool rx_ring_credits = true;
 module_param(rx_ring_credits, bool, 0444);
 MODULE_PARM_DESC(rx_ring_credits, "Use a continuous credit-gated TSN RX ring");
@@ -31,7 +31,7 @@ MODULE_PARM_DESC(rx_ring_credits, "Use a continuous credit-gated TSN RX ring");
 
 static bool xdma_rx_uses_credits(const struct xdma_private_common *common)
 {
-        return rx_ring_credits && se_mode && common->rx_engine->streaming;
+        return rx_ring_credits && tsn_mode && common->rx_engine->streaming;
 }
 
 static bool xdma_rx_credit_mode(struct xdma_engine *engine, bool enable)
@@ -69,8 +69,8 @@ MODULE_PARM_DESC(tx_bounce,
 
 /* Explicit destination override for the logical FRER interface.
  * Physical interfaces select their own port in the transmit descriptor. */
-unsigned int se_tx_dest_port;
-module_param_named(tsn_tx_dest_port, se_tx_dest_port, uint, 0644);
+unsigned int tsn_tx_dest_port;
+module_param_named(tsn_tx_dest_port, tsn_tx_dest_port, uint, 0644);
 MODULE_PARM_DESC(tsn_tx_dest_port,
         "Logical FRER transmit destination (0=default, 0x01=port 1, 0x02=port 2, 0x80=both ports)");
 
@@ -149,15 +149,15 @@ static inline void xdma_engine_stop_sync(struct xdma_engine *engine)
 	pr_warn_ratelimited("xdma: engine busy after stop (200us)\n");
 }
 
-/* Use aligned transfers in SE mode, including on the SE Gen2 x1 image. */
+/* Use aligned transfers in TSN mode, including on the TSN Gen2 x1 image. */
 static bool tx_h2c_align = true;
 module_param(tx_h2c_align, bool, 0444);
 MODULE_PARM_DESC(tx_h2c_align,
                  "TSN mode: align H2C descriptors and trim C2H DMA padding (default on)");
 
-static bool xdma_se_dma_padding(void)
+static bool xdma_tsn_dma_padding(void)
 {
-        return se_mode && tx_h2c_align;
+        return tsn_mode && tx_h2c_align;
 }
 
 #define LOWER_29_BITS ((1ULL << 29) - 1)
@@ -305,7 +305,7 @@ static bool xdma_tx_ring_enqueue(struct xdma_private_common *common,
                 u8 *buffer = common->tx_bufs + offset;
 
                 memcpy(buffer, skb->data, skb->len);
-                if (xdma_se_dma_padding()) {
+                if (xdma_tsn_dma_padding()) {
                         /* Keep the original Ethernet length in the metadata. */
                         bytes = ALIGN(skb->len, 8);
                         memset(buffer + skb->len, 0, bytes - skb->len);
@@ -428,7 +428,7 @@ int xdma_tx_ring_alloc(struct xdma_private_common *common)
                 common->tx_ring[i].next_lo = cpu_to_le32(PCI_DMA_L(next));
                 common->tx_ring[i].next_hi = cpu_to_le32(PCI_DMA_H(next));
         }
-        if (tx_bounce || xdma_se_dma_padding()) {
+        if (tx_bounce || xdma_tsn_dma_padding()) {
                 common->tx_bufs = dma_alloc_coherent(&pdev->dev,
                                 TX_RING_SIZE * (size_t)TX_BOUNCE_BUF_SIZE,
                                 &common->tx_bufs_bus, GFP_KERNEL);
@@ -645,10 +645,10 @@ static void xdma_rx_process_slot(struct xdma_private_common *common, u32 idx, u3
         unsigned long ptp_flag;
         u16 meta_len = rx_buf->metadata.frame_length;
         unsigned int rx_hw_port = meta_len >> RX_META_PORT_SHIFT;
-        /* se_mode: 코어→CPU 경로는 FCS를 이미 제거하고 준다(2026-08-03 ILA 실측:
+        /* tsn_mode: 코어→CPU 경로는 FCS를 이미 제거하고 준다(2026-08-03 ILA 실측:
          * 242B 프레임이 FCS 없이 완전체로 도달). TSNv3 관례의 CRC_LEN 차감을 그대로
          * 두면 진짜 페이로드 4B가 잘려 100B+ 프레임 전멸(IP truncated). */
-        int skb_len = (int)length - RX_METADATA_SIZE - (se_mode ? 0 : CRC_LEN);
+        int skb_len = (int)length - RX_METADATA_SIZE - (tsn_mode ? 0 : CRC_LEN);
 
         if (unlikely(skb_len <= 0 || skb_len > XDMA_RX_BUFFER_SIZE - RX_METADATA_SIZE)) {
                 pr_warn_ratelimited("rx: invalid writeback length %u\n", length);
@@ -658,7 +658,7 @@ static void xdma_rx_process_slot(struct xdma_private_common *common, u32 idx, u3
 
         /* 수신 포트 구분: 코드 2 는 인터페이스 2(ndev[1]), 코드 0·1 은 종전처럼 첫 인터페이스.
          * 코드 3(범위 밖)이나 없는 인터페이스는 버리고 센다. */
-        if (se_mode && xdev->image_paired) {
+        if (tsn_mode && xdev->image_paired) {
                 if (rx_hw_port == RX_META_PORT_INVALID ||
                     (rx_hw_port == 2 && !xdev->ndev[1])) {
                         common->rx_port_invalid++;
@@ -669,7 +669,7 @@ static void xdma_rx_process_slot(struct xdma_private_common *common, u32 idx, u3
                         ndev = xdev->ndev[1];
         }
 
-        if (xdma_se_dma_padding()) {
+        if (xdma_tsn_dma_padding()) {
                 unsigned int frame_len = meta_len & RX_META_LEN_MASK;
 
                 if (frame_len >= ETH_HLEN && frame_len < skb_len &&
@@ -684,21 +684,21 @@ static void xdma_rx_process_slot(struct xdma_private_common *common, u32 idx, u3
         }
         memcpy(skb_put(skb, skb_len), slot_buf + RX_METADATA_SIZE, skb_len);
 
-        if (se_mode && filter_rx_timestamp(common, skb)) {
+        if (tsn_mode && filter_rx_timestamp(common, skb)) {
                 /* HAT 모드: rx_metadata.timestamp = 코어→CPU 헤더 유래
-                 * {ts_sec[63:32], ts_ns[31:0]} (se_rx_host_adapter가 팩) */
-                u64 se_ts = rx_buf->metadata.timestamp;
+                 * {ts_sec[63:32], ts_ns[31:0]} (tsn_rx_host_adapter가 팩) */
+                u64 tsn_ts = rx_buf->metadata.timestamp;
 
                 /* rx_ts_gptp=1 인데 offset 이 확인 전이면 시각을 붙이지 않는다
-                 * (curtime 을 gPTP 시각처럼 넘기지 않음, se_rtc.c 받는 규칙). */
+                 * (curtime 을 gPTP 시각처럼 넘기지 않음, tsn_rtc.c 받는 규칙). */
                 if (rx_ts_gptp) {
-                        if (se_rtc_usable(&common->rtc))
+                        if (tsn_rtc_usable(&common->rtc))
                                 skb_hwtstamps(skb)->hwtstamp =
-                                        se_rtc_to_gptp(se_ts >> 32, (u32)(se_ts & 0xFFFFFFFF),
+                                        tsn_rtc_to_gptp(tsn_ts >> 32, (u32)(tsn_ts & 0xFFFFFFFF),
                                                        &common->rtc.cur);
                 } else
                         skb_hwtstamps(skb)->hwtstamp =
-                                ktime_set((s64)(se_ts >> 32), (u32)(se_ts & 0xFFFFFFFF));
+                                ktime_set((s64)(tsn_ts >> 32), (u32)(tsn_ts & 0xFFFFFFFF));
         } else if (filter_rx_timestamp(common, skb)) {
                 xpdev = dev_get_drvdata(&xdev->pdev->dev);
                 ptp_data = xpdev ? xpdev->ptp : NULL;
@@ -752,13 +752,13 @@ static int xdma_rx_napi_poll(struct napi_struct *napi, int budget)
         int work = 0;
         bool more;
 
-        /* 수신 시각 보정용 RTC offset 을 읽는다(읽기 전용, 1 ms 에 한 번, se_rtc.h).
+        /* 수신 시각 보정용 RTC offset 을 읽는다(읽기 전용, 1 ms 에 한 번, tsn_rtc.h).
          * 시각 기록이 켜져 있고 처리할 슬롯이 있을 때만 읽는다. */
-        if (se_mode && rx_ts_gptp && xdev->bar[0] &&
+        if (tsn_mode && rx_ts_gptp && xdev->bar[0] &&
             common->tstamp_config.rx_filter != HWTSTAMP_FILTER_NONE &&
             common->rx_tail != common->rx_head &&
             READ_ONCE(common->rx_res[common->rx_tail & RX_RING_MASK].status))
-                se_rtc_ofs_update(xdev->bar[0], &common->rtc);
+                tsn_rtc_ofs_update(xdev->bar[0], &common->rtc);
 
         /* 수확: writeback(status != 0)이 도착한 슬롯을 순서대로 처리.
          * tail/슬롯 내용의 소비자는 NAPI 단독이라 락 불필요. */
@@ -828,7 +828,7 @@ int xdma_rx_ring_alloc(struct xdma_private_common *common)
          * the in-repo RTL is allowed to emit. This is a pre-DMA safety gate;
          * xdma_rx_process_slot() can only validate after the write happened. */
         BUILD_BUG_ON(XDMA_RX_BUFFER_SIZE <
-                     XDMA_SE_RX_PAYLOAD_MAX + RX_METADATA_SIZE);
+                     XDMA_TSN_RX_PAYLOAD_MAX + RX_METADATA_SIZE);
 
         common->rx_ring = dma_alloc_coherent(&pdev->dev,
                         RX_RING_SIZE * sizeof(struct xdma_desc),
@@ -969,7 +969,7 @@ int xdma_netdev_open(struct net_device *ndev)
                 xdma_rx_ring_start(common);
                 xdma_rx_lat_qos_start(common);
         }
-        xdma_se_phy_open(ndev);
+        xdma_tsn_phy_open(ndev);
 
         return 0;
 }
@@ -980,7 +980,7 @@ int xdma_netdev_close(struct net_device *ndev)
         struct xdma_private *priv = netdev_priv(ndev);
         struct xdma_private_common *common = priv->common;
 
-        xdma_se_phy_close(ndev);
+        xdma_tsn_phy_close(ndev);
         netif_stop_queue(ndev);
         for (i = 0; i < TX_QUEUE_COUNT; i++) {
                 netif_stop_subqueue(ndev, i);
@@ -1094,12 +1094,12 @@ netdev_tx_t xdma_netdev_start_xmit(struct sk_buff *skb,
 
         /* The physical interface is numbered 1 or 2. The mux reads the
          * corresponding destination from the descriptor for each packet. */
-        if (se_mode) {
+        if (tsn_mode) {
                 if (ndev->dev_port >= 1 && ndev->dev_port <= XDMA_NUM_PORTS)
                         tx_metadata->reserved0[0] = (u8)ndev->dev_port;
                 else
-                        tx_metadata->reserved0[0] = (u8)READ_ONCE(se_tx_dest_port);
-                goto se_enqueue;
+                        tx_metadata->reserved0[0] = (u8)READ_ONCE(tsn_tx_dest_port);
+                goto tsn_enqueue;
         }
 
         /* A3 (2026-07-26): 핫패스는 캐시 외삽 — 프레임당 BAR read 3회(~5us)가
@@ -1208,7 +1208,7 @@ netdev_tx_t xdma_netdev_start_xmit(struct sk_buff *skb,
                 tx_metadata->frame_length, tx_metadata->fail_policy);
         dump_buffer((unsigned char*)tx_metadata, (int)(sizeof(struct tx_metadata) + skb->len));
 
-se_enqueue:
+tsn_enqueue:
 
         if (common->tx_bufs) {
                 /* streaming map 없음 — 실제 복사·주소는 enqueue에서(슬롯 idx 확정 후).
@@ -1299,7 +1299,7 @@ static int xdma_setup_tc_block_cb(enum tc_setup_type type, void *type_data, void
 int xdma_netdev_setup_tc(struct net_device *ndev, enum tc_setup_type type, void *type_data) {
         struct xdma_private *priv = netdev_priv(ndev);
         struct xdma_private_common *common = priv->common;
-        if (se_mode && (type == TC_SETUP_QDISC_MQPRIO ||
+        if (tsn_mode && (type == TC_SETUP_QDISC_MQPRIO ||
                         type == TC_SETUP_QDISC_CBS ||
                         type == TC_SETUP_QDISC_TAPRIO)) {
                 if (net_ratelimit())
@@ -1449,7 +1449,7 @@ int xdma_netdev_ioctl(struct net_device *ndev, struct ifreq *ifr, int cmd) {
 	switch (cmd) {
 	case SIOCGMIIPHY:
 	case SIOCGMIIREG:
-		return xdma_se_mii_ioctl(ndev, ifr, cmd);
+		return xdma_tsn_mii_ioctl(ndev, ifr, cmd);
 	case SIOCGHWTSTAMP:
 		return xdma_get_ts_config(ndev, ifr);
 	case SIOCSHWTSTAMP:

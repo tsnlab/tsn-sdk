@@ -11,7 +11,7 @@
 #include <linux/pm_qos.h>
 
 #include "xdma_mod.h"
-#include "se_rtc.h"
+#include "tsn_rtc.h"
 
 #define DESC_REG_LO (SGDMA_OFFSET_FROM_CHANNEL + 0x80)
 #define DESC_REG_HI (SGDMA_OFFSET_FROM_CHANNEL + 0x84)
@@ -112,7 +112,7 @@ struct xdma_private_common {
         sysclock_t tx_work_start_after[TSN_TIMESTAMP_ID_MAX];
         sysclock_t tx_work_wait_until[TSN_TIMESTAMP_ID_MAX];
         struct hwtstamp_config tstamp_config;
-        struct se_rtc_state rtc;        /* se_mode 수신 시각 -> gPTP 시각(se_rtc.h) */
+        struct tsn_rtc_state rtc;        /* tsn_mode 수신 시각 -> gPTP 시각(tsn_rtc.h) */
         sysclock_t last_tx_tstamp[TSN_TIMESTAMP_ID_MAX];
 
         struct delayed_work rx_poll_work;

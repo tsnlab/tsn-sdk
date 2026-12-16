@@ -60,17 +60,17 @@
 #define XDMA_BUFFER_SIZE (1560)
 
 /* HAT host RX contract:
- *   se_rx_host_adapter MAX_BYTES (1600) + packed rx_metadata (10)
+ *   tsn_rx_host_adapter MAX_BYTES (1600) + packed rx_metadata (10)
  * The old 1560-byte C2H slot was smaller than the RTL's legal 1610-byte
  * output. The driver's writeback-length check runs after DMA and therefore
  * cannot prevent an overrun. Use a power-of-two slot with explicit margin. */
-#define XDMA_SE_RX_PAYLOAD_MAX (1600)
+#define XDMA_TSN_RX_PAYLOAD_MAX (1600)
 #define XDMA_RX_BUFFER_SIZE    (2048)
 
 extern unsigned int desc_blen_max;
 extern unsigned int h2c_timeout;
 extern unsigned int c2h_timeout;
-extern unsigned int se_mode;	/* HAT 모드(드라이버 셰이핑/TX-TS/FRER 우회) */
+extern unsigned int tsn_mode;	/* HAT 모드(드라이버 셰이핑/TX-TS/FRER 우회) */
 
 struct xdma_cdev {
 	unsigned long magic;		/* structure ID for sanity checks */

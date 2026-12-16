@@ -92,7 +92,7 @@ TSN HAT은 Raspberry Pi에서 전원을 받는다.
    sudo insmod xdma.ko tsn_mode=1
    ```
 
-   SE 모드에서 8바이트 DMA 정렬이 자동으로 적용된다. SE-HP HAT C1(Gen2 x1)은
+   TSN 모드에서 8바이트 DMA 정렬이 자동으로 적용된다. TSN HAT(Gen2 x1)은
    이 정렬을 필요로 한다. HAT에 제공된 릴리스 정보로 C1 여부를 확인할 수 있다.
 
    수동 적재는 재부팅하면 해제된다. 재부팅 뒤 `xdma` 빌드 디렉터리에서 같은 `sudo insmod xdma.ko tsn_mode=1` 명령을 실행하십시오.
@@ -140,8 +140,8 @@ TSN HAT은 Raspberry Pi에서 전원을 받는다.
 
 4. 6단계와 같이 IP 주소를 설정하십시오.
 
-`install.sh`는 권장 파라미터를 `/etc/modprobe.d/tsn-xdma.conf`에 쓴다. TSN-SE 모드에서는 RX credit이 기본으로 켜진다. DKMS 설치 시 udev 규칙이
-TSN-SE 인터페이스의 각 수신 큐에 RPS 마스크 `e`(CPU1~3)를 적용한다. 제거하려면 `sudo ./install.sh --uninstall`을 실행하십시오.
+`install.sh`는 권장 파라미터를 `/etc/modprobe.d/tsn-xdma.conf`에 쓴다. TSN 모드에서는 RX credit이 기본으로 켜진다. DKMS 설치 시 udev 규칙이
+TSN 인터페이스의 각 수신 큐에 RPS 마스크 `e`(CPU1~3)를 적용한다. 제거하려면 `sudo ./install.sh --uninstall`을 실행하십시오.
 
 ### 모듈 파라미터
 

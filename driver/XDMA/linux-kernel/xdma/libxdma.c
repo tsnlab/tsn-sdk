@@ -39,7 +39,7 @@
 #include "frer.h"
 
 
-extern unsigned int se_mode;	/* HAT 모드: BAR0=코어 APB — TSNv3 시스템 레지스터 write 우회 */
+extern unsigned int tsn_mode;	/* HAT 모드: BAR0=코어 APB — TSNv3 시스템 레지스터 write 우회 */
 
 #ifdef __LIBXDMA_DEBUG__
 #define dbg_info(fmt, arg...) pr_info(fmt, ##arg)
@@ -80,8 +80,8 @@ MODULE_PARM_DESC(rx_poll_mode,
  * 담당하므로 드라이버의 스케줄링 메타 계산·TX-TS 슬롯/폴링·R-TAG 삽입을 전부
  * 우회한다. TX 메타는 frame_length만 유효(나머지 0 = ptp_mux meta1 폐기 규약),
  * RX 타임스탬프는 코어 헤더 유래 {sec32,ns32}로 해석. 기본 1 (이 트리는 HAT 전용). */
-unsigned int se_mode = 1;
-module_param_named(tsn_mode, se_mode, uint, 0644);
+unsigned int tsn_mode = 1;
+module_param_named(tsn_mode, tsn_mode, uint, 0644);
 MODULE_PARM_DESC(tsn_mode,
 		 "TSN HAT datapath mode: bypass driver-side shaping/TX-timestamp/FRER, default 1");
 
@@ -5053,10 +5053,10 @@ void xdma_swap_ports(struct xdma_dev *xdev, int tx_port, int rx_port) {
 	/* A2: RX 엔진은 free-running 링이라 재시작 불필요 — 먹스만 전환.
 	 * (구 모델은 프레임당 STOPPED 단일 desc라 전환 후 재시동이 필요했다.
 	 *  링에서 재시동하면 실행 중 체인을 처음부터 다시 돌아 중복 수신 발생.)
-	 * se_mode: 0x04 = 코어 lookup 제어(bypass 비트). RX 폴링의 라운드로빈 먹스
+	 * tsn_mode: 0x04 = 코어 lookup 제어(bypass 비트). RX 폴링의 라운드로빈 먹스
 	 * 전환이 이 레지스터를 주기 재기록해 스위칭을 상시 바이패스시켰음(2026-08-03
 	 * RX 블랙홀 진범). HAT 코어에는 RX 먹스 자체가 없다 — write 금지, 캐시만 갱신. */
-	if (!se_mode)
+	if (!tsn_mode)
 		iowrite32(TSN_ENABLE | xdma_convert_port_to_bits(tx_port, rx_port),
 				xdev->bar[0] + REG_TSN_SYSTEM_CONTROL_LOW);
 	common->tx_port = tx_port;

@@ -31,7 +31,7 @@
 #include "xdma_cdev.h"
 #include "version.h"
 #include "xdma_netdev.h"
-#include "se_phy.h"
+#include "tsn_phy.h"
 #include "alinx_ptp.h"
 #include "alinx_arch.h"
 #include "frer.h"
@@ -43,16 +43,16 @@
 /* Read-only RX adapter counters (AXI GPIO): channel 1 DATA = dropped frames,
  * channel 2 DATA = data frames sent to the host. At BAR0 0xB0000 from image v3.5.
  * Read only when the firmware status block (format 3 or later) sets feature bit 0. */
-#define SE_RXSTATS_GPIO_OFFSET	0x000B0000
-#define SE_RXSTATS_DROP_OFFSET	(SE_RXSTATS_GPIO_OFFSET + 0x0)
-#define SE_RXSTATS_DATA_OFFSET	(SE_RXSTATS_GPIO_OFFSET + 0x8)
+#define TSN_RXSTATS_GPIO_OFFSET	0x000B0000
+#define TSN_RXSTATS_DROP_OFFSET	(TSN_RXSTATS_GPIO_OFFSET + 0x0)
+#define TSN_RXSTATS_DATA_OFFSET	(TSN_RXSTATS_GPIO_OFFSET + 0x8)
 
-#define SE_LLEMAC_MACADR_H_OFF	0x08
-#define SE_LLEMAC_MAC_CTRL_OFF	0x0C
-#define SE_LLEMAC_PMAC_OFF	0x200
-#define SE_LLEMAC_PROMISC	BIT(16)
-#define SE_LLEMAC_RX_EN		BIT(1)
-#define SE_LLEMAC_TX_EN		BIT(2)
+#define TSN_MAC_MACADR_H_OFF	0x08
+#define TSN_MAC_CTRL_OFF	0x0C
+#define TSN_MAC_PMAC_OFF	0x200
+#define TSN_MAC_PROMISC	BIT(16)
+#define TSN_MAC_RX_EN		BIT(1)
+#define TSN_MAC_TX_EN		BIT(2)
 
 /* The 2048-byte C2H slot fixed the host overrun seen with full pMAC traffic.
  * Keep full FPE (TX fragmentation + RX reassembly) as the production default;
@@ -109,20 +109,20 @@ end:
 
 /* 보드 DNA(57 비트). v3 이후 이미지의 펌웨어가 PCIe 상태 블록(BAR0 0x80100, 'SEST')에 써 둔다.
  * +0x08 seq(짝수 = 다 씀), +0x48 DNA 하위 32 비트, +0x4C [31] 유효·[24:0] 상위 25 비트(tsnctl status 와 같은 배치). */
-#define SE_STATUS_OFF		0x80100
-#define SE_STATUS_MAGIC		0x53455354
-#define SE_STATUS_SEQ		0x08
-#define SE_STATUS_DNA_LO	0x48
-#define SE_STATUS_DNA_HI	0x4C
-#define SE_STATUS_FORMAT	0x04
-#define SE_STATUS_FEATURES	0x64	/* 형식 3 이상 */
-#define SE_FEAT_RXSTATS		BIT(0)
-#define SE_STATUS_FWID		0x50	/* firmware id word of the status block */
-#define SE_USR_OFF		0xA0000	/* axi_gpio_usr DATA = USR_ACCESS */
+#define TSN_STATUS_OFF		0x80100
+#define TSN_STATUS_MAGIC		0x53455354
+#define TSN_STATUS_SEQ		0x08
+#define TSN_STATUS_DNA_LO	0x48
+#define TSN_STATUS_DNA_HI	0x4C
+#define TSN_STATUS_FORMAT	0x04
+#define TSN_STATUS_FEATURES	0x64	/* 형식 3 이상 */
+#define TSN_FEAT_RXSTATS		BIT(0)
+#define TSN_STATUS_FWID		0x50	/* firmware id word of the status block */
+#define TSN_USR_OFF		0xA0000	/* axi_gpio_usr DATA = USR_ACCESS */
 /* First image whose core-to-CPU header carries the RX port code (rx_metadata.frame_length[15:14]).
  * The port code and this driver are a pair: an older image never sets it, so port 2 frames cannot be
  * told apart, and an older driver reads the length wrongly from a newer image. */
-#define SE_RXPORT_MIN_FWID	0x20261138u
+#define TSN_RXPORT_MIN_FWID	0x20261138u
 
 /* Image/driver pairing check at probe: 0 = off, 1 = warn and keep the legacy single-port receive
  * mapping (default), 2 = refuse to bind (probe fails with -ENODEV). */
@@ -139,16 +139,16 @@ static bool read_board_dna(struct xdma_dev *xdev, uint64_t *dna)
 	u32 s1, s2, lo, hi;
 	int i;
 
-	if (!se_mode || !xdev->bar[0])
+	if (!tsn_mode || !xdev->bar[0])
 		return false;
-	st = xdev->bar[0] + SE_STATUS_OFF;
-	if (ioread32(st) != SE_STATUS_MAGIC)
+	st = xdev->bar[0] + TSN_STATUS_OFF;
+	if (ioread32(st) != TSN_STATUS_MAGIC)
 		return false;
 	for (i = 0; i < 40; i++) {
-		s1 = ioread32(st + SE_STATUS_SEQ);
-		lo = ioread32(st + SE_STATUS_DNA_LO);
-		hi = ioread32(st + SE_STATUS_DNA_HI);
-		s2 = ioread32(st + SE_STATUS_SEQ);
+		s1 = ioread32(st + TSN_STATUS_SEQ);
+		lo = ioread32(st + TSN_STATUS_DNA_LO);
+		hi = ioread32(st + TSN_STATUS_DNA_HI);
+		s2 = ioread32(st + TSN_STATUS_SEQ);
 		if (s1 == s2 && !(s1 & 1) && (hi >> 31)) {
 			*dna = ((uint64_t)(hi & 0x1FFFFFF) << 32) | lo;
 			return true;
@@ -168,16 +168,16 @@ static bool read_image_id(struct xdma_dev *xdev, u32 *fw_id, u32 *usr)
 
 	*fw_id = 0;
 	*usr = 0;
-	if (!se_mode || !xdev->bar[0])
+	if (!tsn_mode || !xdev->bar[0])
 		return false;
-	*usr = ioread32(xdev->bar[0] + SE_USR_OFF);
-	st = xdev->bar[0] + SE_STATUS_OFF;
-	if (ioread32(st) != SE_STATUS_MAGIC)
+	*usr = ioread32(xdev->bar[0] + TSN_USR_OFF);
+	st = xdev->bar[0] + TSN_STATUS_OFF;
+	if (ioread32(st) != TSN_STATUS_MAGIC)
 		return false;
 	for (i = 0; i < 40; i++) {
-		s1 = ioread32(st + SE_STATUS_SEQ);
-		id = ioread32(st + SE_STATUS_FWID);
-		s2 = ioread32(st + SE_STATUS_SEQ);
+		s1 = ioread32(st + TSN_STATUS_SEQ);
+		id = ioread32(st + TSN_STATUS_FWID);
+		s2 = ioread32(st + TSN_STATUS_SEQ);
 		if (s1 == s2 && !(s1 & 1) && id) {
 			*fw_id = id;
 			return true;
@@ -366,7 +366,7 @@ static int xdma_ethtool_get_link_ksettings(struct net_device *netdev, struct eth
 	return 0;
 }
 
-static const char xdma_se_stat_names[][ETH_GSTRING_LEN] = {
+static const char xdma_tsn_stat_names[][ETH_GSTRING_LEN] = {
 	"tsn_rx_adapter_drop",
 	"tsn_rx_adapter_data",
 	"tsn_rx_ts_ofs_valid",
@@ -379,28 +379,28 @@ static const char xdma_se_stat_names[][ETH_GSTRING_LEN] = {
 };
 
 /* 이 이미지에 수신 어댑터 계수 GPIO 가 있는가(상태 블록 형식 3 이상 + 기능 비트). 이전 이미지는 false. */
-static bool se_has_rxstats(struct xdma_dev *xdev)
+static bool tsn_has_rxstats(struct xdma_dev *xdev)
 {
-	void __iomem *st = xdev->bar[0] + SE_STATUS_OFF;
+	void __iomem *st = xdev->bar[0] + TSN_STATUS_OFF;
 	u32 s1, s2, fmt, feat;
 	int i;
 
-	if (ioread32(st) != SE_STATUS_MAGIC)
+	if (ioread32(st) != TSN_STATUS_MAGIC)
 		return false;
 	for (i = 0; i < 8; i++) {
-		s1 = ioread32(st + SE_STATUS_SEQ);
-		fmt = ioread32(st + SE_STATUS_FORMAT);
-		feat = ioread32(st + SE_STATUS_FEATURES);
-		s2 = ioread32(st + SE_STATUS_SEQ);
+		s1 = ioread32(st + TSN_STATUS_SEQ);
+		fmt = ioread32(st + TSN_STATUS_FORMAT);
+		feat = ioread32(st + TSN_STATUS_FEATURES);
+		s2 = ioread32(st + TSN_STATUS_SEQ);
 		if (s1 == s2 && !(s1 & 1))
-			return fmt >= 3 && (feat & SE_FEAT_RXSTATS);
+			return fmt >= 3 && (feat & TSN_FEAT_RXSTATS);
 	}
 	return false;
 }
 
 /* 계수는 sys_clk 에서 gray 로 넘어온다. 버린 수는 두 계수의 합이라 같은 클럭에 2 가 늘면 그 순간 표본이
  * 틀릴 수 있어 같은 값이 두 번 읽힐 때까지 읽는다(바쁠 때는 마지막 값). */
-static u32 se_rd_stable(void __iomem *a)
+static u32 tsn_rd_stable(void __iomem *a)
 {
 	u32 v = ioread32(a), w;
 	int i;
@@ -419,14 +419,14 @@ static int xdma_ethtool_get_sset_count(struct net_device *ndev, int stringset)
 	if (stringset != ETH_SS_STATS)
 		return -EOPNOTSUPP;
 
-	return ARRAY_SIZE(xdma_se_stat_names);
+	return ARRAY_SIZE(xdma_tsn_stat_names);
 }
 
 static void xdma_ethtool_get_strings(struct net_device *ndev, u32 stringset,
 				     u8 *data)
 {
 	if (stringset == ETH_SS_STATS)
-		memcpy(data, xdma_se_stat_names, sizeof(xdma_se_stat_names));
+		memcpy(data, xdma_tsn_stat_names, sizeof(xdma_tsn_stat_names));
 }
 
 static void xdma_ethtool_get_stats(struct net_device *ndev,
@@ -435,21 +435,21 @@ static void xdma_ethtool_get_stats(struct net_device *ndev,
 	struct xdma_private *priv = netdev_priv(ndev);
 	struct xdma_dev *xdev = priv->common->xdev;
 
-	/* BAR0 has unrelated TSNv3 semantics outside se_mode. Return zero rather
+	/* BAR0 has unrelated TSNv3 semantics outside tsn_mode. Return zero rather
 	 * than touching those addresses. The GPIO is read-only in the FPGA. */
-	if (!se_mode || !xdev->bar[0]) {
-		memset(data, 0, sizeof(u64) * ARRAY_SIZE(xdma_se_stat_names));
+	if (!tsn_mode || !xdev->bar[0]) {
+		memset(data, 0, sizeof(u64) * ARRAY_SIZE(xdma_tsn_stat_names));
 		return;
 	}
 
-	if (se_has_rxstats(xdev)) {
-		data[0] = se_rd_stable(xdev->bar[0] + SE_RXSTATS_DROP_OFFSET);
-		data[1] = se_rd_stable(xdev->bar[0] + SE_RXSTATS_DATA_OFFSET);
+	if (tsn_has_rxstats(xdev)) {
+		data[0] = tsn_rd_stable(xdev->bar[0] + TSN_RXSTATS_DROP_OFFSET);
+		data[1] = tsn_rd_stable(xdev->bar[0] + TSN_RXSTATS_DATA_OFFSET);
 	} else {
 		data[0] = 0;
 		data[1] = 0;
 	}
-	data[2] = se_rtc_usable(&priv->common->rtc);
+	data[2] = tsn_rtc_usable(&priv->common->rtc);
 	data[3] = priv->common->rtc.updates;
 	data[4] = priv->common->rtc.retries;
 	data[5] = priv->common->rtc.rejects;
@@ -554,17 +554,17 @@ static int probe_one(struct pci_dev *pdev, const struct pci_device_id *id)
 	dev_set_drvdata(&pdev->dev, xpdev);
 
 	/* The RX port code needs an image that sets it. Say so loudly when the pair does not match. */
-	if (se_mode && image_check) {
+	if (tsn_mode && image_check) {
 		bool known = read_image_id(xdev, &xdev->image_fw_id, &xdev->image_usr);
 
-		xdev->image_paired = known && xdev->image_fw_id >= SE_RXPORT_MIN_FWID;
+		xdev->image_paired = known && xdev->image_fw_id >= TSN_RXPORT_MIN_FWID;
 		if (xdev->image_paired) {
 			pr_info("%s: FPGA image fw_id 0x%08X USR 0x%08X carries the RX port code, paired with this driver\n",
 				dev_name(&pdev->dev), xdev->image_fw_id, xdev->image_usr);
 		} else {
 			pr_warn("%s: FPGA image %s (fw_id 0x%08X, USR 0x%08X) does not carry the RX port code that this driver pairs with (fw_id >= 0x%08X). Frames from both ports are delivered on the first interface. Load the matching image or use the driver that came with it.\n",
 				dev_name(&pdev->dev), known ? "is older" : "id is not readable", xdev->image_fw_id,
-				xdev->image_usr, SE_RXPORT_MIN_FWID);
+				xdev->image_usr, TSN_RXPORT_MIN_FWID);
 			if (image_check >= 2) {
 				pr_err("%s: image_check=2, refusing to bind\n", dev_name(&pdev->dev));
 				rv = -ENODEV;
@@ -576,47 +576,47 @@ static int probe_one(struct pci_dev *pdev, const struct pci_device_id *id)
 	}
 
 	/* Enable TSN and use Port 1.
-	 * se_mode: BAR0 = 코어 APB. 0x04 = 코어 lookup 제어(bypass 비트)라
+	 * tsn_mode: BAR0 = 코어 APB. 0x04 = 코어 lookup 제어(bypass 비트)라
 	 * 이 write가 스위칭 전체를 바이패스(블랙홀)시킨다 — HAT 모드에선 금지. */
-	if (!se_mode)
+	if (!tsn_mode)
 		iowrite32(TSN_ENABLE | TSN_TX_PORT0 | TSN_RX_PORT0, xdev->bar[0] + REG_TSN_SYSTEM_CONTROL_LOW);
 
-	if (se_mode) {
-		/* LLEMAC promiscuous: 리셋 디폴트 OFF는 DA 불일치 유니캐스트를 전부
-		 * 드롭한다(host 종단 통신 두절). LLEMAC MACADR가 netdev MAC과 무관한
+	if (tsn_mode) {
+		/* MAC promiscuous: 리셋 디폴트 OFF는 DA 불일치 유니캐스트를 전부
+		 * 드롭한다(host 종단 통신 두절). MAC MACADR가 netdev MAC과 무관한
 		 * 리셋값이라 정합 필터 대신 promisc로 연다. full FPE 시 pMAC
 		 * RX/reassembly도 호스트로 받으므로 pmac_rx_enable=1일 때 같이 연다. */
-		static const u32 se_port_bases[] = { 0x20000, 0x40000 };
+		static const u32 tsn_port_bases[] = { 0x20000, 0x40000 };
 		int p;
 
-		for (p = 0; p < ARRAY_SIZE(se_port_bases); p++) {
-			u32 base = se_port_bases[p];
+		for (p = 0; p < ARRAY_SIZE(tsn_port_bases); p++) {
+			u32 base = tsn_port_bases[p];
 			u32 emac_ctrl, pmac_ctrl;
 			u32 val;
 
-			val = ioread32(xdev->bar[0] + base + SE_LLEMAC_MACADR_H_OFF);
-			iowrite32(val | SE_LLEMAC_PROMISC,
-				  xdev->bar[0] + base + SE_LLEMAC_MACADR_H_OFF);
+			val = ioread32(xdev->bar[0] + base + TSN_MAC_MACADR_H_OFF);
+			iowrite32(val | TSN_MAC_PROMISC,
+				  xdev->bar[0] + base + TSN_MAC_MACADR_H_OFF);
 
 			if (pmac_rx_enable) {
-				val = ioread32(xdev->bar[0] + base + SE_LLEMAC_PMAC_OFF +
-					       SE_LLEMAC_MACADR_H_OFF);
-				iowrite32(val | SE_LLEMAC_PROMISC,
-					  xdev->bar[0] + base + SE_LLEMAC_PMAC_OFF +
-					  SE_LLEMAC_MACADR_H_OFF);
+				val = ioread32(xdev->bar[0] + base + TSN_MAC_PMAC_OFF +
+					       TSN_MAC_MACADR_H_OFF);
+				iowrite32(val | TSN_MAC_PROMISC,
+					  xdev->bar[0] + base + TSN_MAC_PMAC_OFF +
+					  TSN_MAC_MACADR_H_OFF);
 			}
 
-			/* pMAC은 eMAC과 별개 LLEMAC이다. eMAC 모드 필드는 승계하되
+			/* pMAC은 eMAC과 별개 MAC이다. eMAC 모드 필드는 승계하되
 			 * fragment_tx에 필요한 TX_EN은 항상 켜고, full FPE 기본에서
 			 * RX_EN을 열어 reassembly를 유지한다. 0은 A/B 격리용이다. */
 			emac_ctrl = ioread32(xdev->bar[0] + base +
-						 SE_LLEMAC_MAC_CTRL_OFF);
-			pmac_ctrl = emac_ctrl & ~SE_LLEMAC_RX_EN;
-			pmac_ctrl |= SE_LLEMAC_TX_EN;
+						 TSN_MAC_CTRL_OFF);
+			pmac_ctrl = emac_ctrl & ~TSN_MAC_RX_EN;
+			pmac_ctrl |= TSN_MAC_TX_EN;
 			if (pmac_rx_enable)
-				pmac_ctrl |= SE_LLEMAC_RX_EN;
-			iowrite32(pmac_ctrl, xdev->bar[0] + base + SE_LLEMAC_PMAC_OFF +
-				  SE_LLEMAC_MAC_CTRL_OFF);
+				pmac_ctrl |= TSN_MAC_RX_EN;
+			iowrite32(pmac_ctrl, xdev->bar[0] + base + TSN_MAC_PMAC_OFF +
+				  TSN_MAC_CTRL_OFF);
 		}
 	}
 
@@ -630,7 +630,7 @@ static int probe_one(struct pci_dev *pdev, const struct pci_device_id *id)
 	common->xdev = xpdev->xdev;
 	common->rx_engine = &xdev->engine_c2h[0];
 	common->tx_engine = &xdev->engine_h2c[0];
-	xdma_se_phy_init(common);
+	xdma_tsn_phy_init(common);
 	INIT_DELAYED_WORK(&common->rx_poll_work, xdma_rx_poll_work);
 
 	rv = xdma_tx_ring_alloc(common);
@@ -662,7 +662,7 @@ static int probe_one(struct pci_dev *pdev, const struct pci_device_id *id)
 	/* HAT 모드: PHC ops가 구(TSNv3) sysclock BAR 레지스터를 읽으므로 코어 APB
 	 * BAR에서는 무효 — PHC 미등록. gPTP는 HAT 코어+펌웨어 폐루프 담당.
 	 * (호스트 PHC가 필요해지면 코어 RTC 레지스터 기반 ops로 별도 구현 — 백로그) */
-	if (se_mode) {
+	if (tsn_mode) {
 		ptp_data = NULL;
 		xpdev->ptp = NULL;
 	} else {
